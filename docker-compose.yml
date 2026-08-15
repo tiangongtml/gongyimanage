@@ -1,0 +1,97 @@
+name: mes
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${MES_DB_NAME:-mfg_db}
+      POSTGRES_USER: ${MES_DB_USER:-mfg_user}
+      POSTGRES_PASSWORD: ${MES_DB_PASSWORD:?请先复制 .env.example 为 .env，并设置 MES_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${MES_DB_USER:-mfg_user} -d ${MES_DB_NAME:-mfg_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - mfg_network
+
+  backend:
+    image: mes-backend:1.0
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${MES_DB_NAME:-mfg_db}
+      DB_USER: ${MES_DB_USER:-mfg_user}
+      DB_PASSWORD: ${MES_DB_PASSWORD:?请先复制 .env.example 为 .env，并设置 MES_DB_PASSWORD}
+      JWT_SECRET: ${MES_JWT_SECRET:?请先复制 .env.example 为 .env，并设置 MES_JWT_SECRET}
+      CAMERA_BRIDGE_URL: http://host.docker.internal:${MES_CAMERA_BRIDGE_PORT:-3010}
+      CAMERA_BRIDGE_TOKEN: ${MES_CAMERA_BRIDGE_TOKEN:-mes-camera-local-change-me}
+      PORT: 3001
+      UPLOAD_DIR: /app/uploads
+      QUALITY_REPORT_DIR: /quality-reports
+      QUALITY_REPORT_DISPLAY_ROOT: 'C:\质检记录报告'
+      QUALITY_REPORT_TIMEZONE: Asia/Shanghai
+      AUTO_PHOTO_BASE_DIR: /mnt/photos
+    volumes:
+      - uploads_data:/app/uploads
+      - "${MES_QUALITY_REPORT_DIR:-C:/质检记录报告}:/quality-reports"
+      - "D:/:/mnt/host-d:ro"
+    expose:
+      - "3001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - mfg_network
+
+  frontend:
+    image: mes-frontend:1.0
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${MES_HTTP_PORT:-8888}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - mfg_network
+
+volumes:
+  postgres_data:
+  uploads_data:
+
+networks:
+  mfg_network:
+    driver: bridge

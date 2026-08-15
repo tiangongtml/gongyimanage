@@ -1,0 +1,13 @@
+.env
+*.tar
+*.dump
+backups/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.npm-cache/
+uploads/
+**/uploads/
+.DS_Store
+*.log
